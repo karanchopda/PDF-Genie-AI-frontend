@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
+import ReactMarkdown from "react-markdown";
 import {
   Upload, Send, FileText, MessageCircle, Loader2, X, Paperclip,
-  Plus, Menu, User, Bot, Trash2, Moon, Sun, LogOut, RefreshCw, Mic, MicOff
+  Plus, Menu, User, Bot, Trash2, Moon, Sun, LogOut, RefreshCw, Mic, Volume2, VolumeX
 } from "lucide-react";
 
 const ChatPage = ({ user, onLogout }) => {
@@ -15,15 +16,17 @@ const ChatPage = ({ user, onLogout }) => {
   const [streaming, setStreaming] = useState("");
   const [darkMode, setDarkMode] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [copiedMessageId, setCopiedMessageId] = useState(null);
+  const [speakingMessageId, setSpeakingMessageId] = useState(null);
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   const recognitionRef = useRef(null);
+  const speechSynthesisRef = useRef(null);
 
   const BACKEND = "http://localhost:5000";
 
-  // Initialize Speech Recognition
   useEffect(() => {
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -69,6 +72,9 @@ const ChatPage = ({ user, onLogout }) => {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
       }
+      if (speechSynthesisRef.current) {
+        window.speechSynthesis.cancel();
+      }
     };
   }, []);
 
@@ -85,6 +91,49 @@ const ChatPage = ({ user, onLogout }) => {
       recognitionRef.current.start();
       setIsListening(true);
     }
+  };
+
+  const toggleTextToSpeech = (messageId, content) => {
+    if (!window.speechSynthesis) {
+      addMessage("error", "Text-to-speech is not supported in your browser");
+      return;
+    }
+
+    if (speakingMessageId === messageId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMessageId(null);
+      return;
+    }
+
+    if (speakingMessageId !== null) {
+      window.speechSynthesis.cancel();
+    }
+
+    const plainText = content.replace(/[#*`_~\[\]()]/g, '').replace(/\n+/g, ' ');
+    
+    const utterance = new SpeechSynthesisUtterance(plainText);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+
+    utterance.onstart = () => {
+      setSpeakingMessageId(messageId);
+    };
+
+    utterance.onend = () => {
+      setSpeakingMessageId(null);
+    };
+
+    utterance.onerror = (event) => {
+      console.error('Speech synthesis error:', event);
+      setSpeakingMessageId(null);
+      if (event.error !== 'canceled' && event.error !== 'interrupted') {
+        addMessage("error", "Failed to read message aloud");
+      }
+    };
+
+    speechSynthesisRef.current = utterance;
+    window.speechSynthesis.speak(utterance);
   };
 
   const getHeaders = (isFormData = false) => {
@@ -252,10 +301,14 @@ const ChatPage = ({ user, onLogout }) => {
       return;
     }
 
-    // Stop listening if currently recording
     if (isListening && recognitionRef.current) {
       recognitionRef.current.stop();
       setIsListening(false);
+    }
+
+    if (speakingMessageId !== null) {
+      window.speechSynthesis.cancel();
+      setSpeakingMessageId(null);
     }
 
     const userMsg = input;
@@ -298,13 +351,15 @@ const ChatPage = ({ user, onLogout }) => {
     setMessages(prev => [...prev, { id: Date.now(), type, content, createdAt: new Date() }]);
   };
 
-  const formatContent = (content) => content.split("\n\n").map((p, i) => (
-    <div key={i} className="mb-3 last:mb-0">
-      {p.split("\n").filter(l => l.trim()).map((line, j) => (
-        <p key={j} className="leading-7 mb-1.5 last:mb-0">{line.trim()}</p>
-      ))}
-    </div>
-  ));
+  const copyToClipboard = async (text, messageId) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMessageId(messageId);
+      setTimeout(() => setCopiedMessageId(null), 1500);
+    } catch (err) {
+      console.error('Failed to copy:', err);
+    }
+  };
 
   const formatDate = (date) => {
     const diff = Date.now() - new Date(date).getTime();
@@ -320,6 +375,60 @@ const ChatPage = ({ user, onLogout }) => {
 
   const theme = darkMode ? "bg-black text-white" : "bg-white text-black";
   const themeInverse = darkMode ? "bg-white text-black" : "bg-black text-white";
+
+  const markdownComponents = {
+    p: ({ children }) => (
+      <p className="mb-3 last:mb-0 leading-7">{children}</p>
+    ),
+    h1: ({ children }) => (
+      <h1 className={`text-2xl font-bold mb-3 mt-4 ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>{children}</h1>
+    ),
+    h2: ({ children }) => (
+      <h2 className={`text-xl font-bold mb-2 mt-3 ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>{children}</h2>
+    ),
+    h3: ({ children }) => (
+      <h3 className={`text-lg font-semibold mb-2 mt-3 ${darkMode ? 'text-gray-200' : 'text-gray-800'}`}>{children}</h3>
+    ),
+    ul: ({ children }) => (
+      <ul className="list-disc list-inside mb-3 space-y-1">{children}</ul>
+    ),
+    ol: ({ children }) => (
+      <ol className="list-decimal list-inside mb-3 space-y-1">{children}</ol>
+    ),
+    li: ({ children }) => (
+      <li className="leading-7">{children}</li>
+    ),
+    code: ({ inline, children }) => (
+      inline ? (
+        <code className={`${darkMode ? 'bg-zinc-700 text-gray-200' : 'bg-gray-200 text-gray-800'} px-1.5 py-0.5 rounded text-sm font-mono`}>
+          {children}
+        </code>
+      ) : (
+        <code className={`block ${darkMode ? 'bg-zinc-700 text-gray-200' : 'bg-gray-200 text-gray-800'} p-3 rounded-lg mb-3 text-sm font-mono overflow-x-auto`}>
+          {children}
+        </code>
+      )
+    ),
+    pre: ({ children }) => (
+      <pre className="mb-3">{children}</pre>
+    ),
+    blockquote: ({ children }) => (
+      <blockquote className={`border-l-4 ${darkMode ? 'border-zinc-600 bg-zinc-800' : 'border-gray-400 bg-gray-100'} pl-4 py-2 mb-3 italic`}>
+        {children}
+      </blockquote>
+    ),
+    a: ({ href, children }) => (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={`${darkMode ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-700'} underline`}>
+        {children}
+      </a>
+    ),
+    strong: ({ children }) => (
+      <strong className="font-bold">{children}</strong>
+    ),
+    em: ({ children }) => (
+      <em className="italic">{children}</em>
+    ),
+  };
 
   return (
     <div className={`flex h-screen overflow-hidden ${theme}`}>
@@ -442,7 +551,7 @@ const ChatPage = ({ user, onLogout }) => {
           ) : (
             <div>
               {messages.map(msg => (
-                <div key={msg.id} className={`px-8 py-6 ${msg.type === "user" ? (darkMode ? "bg-zinc-900" : "bg-gray-50") : ""}`}>
+                <div key={msg.id} className={`px-8 py-6 ${msg.type === "user" ? (darkMode ? "bg-zinc-900" : "bg-gray-50") : ""} group`}>
                   <div className="max-w-4xl mx-auto flex space-x-4">
                     <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${msg.type === "user" ? themeInverse : msg.type === "error" ? "bg-red-600" : msg.type === "system" ? "bg-green-600" : (darkMode ? "bg-zinc-800" : "bg-gray-200")}`}>
                       {msg.type === "user" ? <User className="w-4 h-4" /> : <Bot className={`w-4 h-4 ${msg.type === "error" || msg.type === "system" ? "text-white" : ""}`} />}
@@ -452,8 +561,43 @@ const ChatPage = ({ user, onLogout }) => {
                         {msg.type === "user" ? user.name : msg.type === "error" ? "Error" : msg.type === "system" ? "System" : "PDF Genie"}
                       </div>
                       <div className={`text-[15px] ${msg.type === "error" ? "text-red-700" : msg.type === "system" ? "text-green-700" : (darkMode ? "text-gray-400" : "text-gray-800")}`}>
-                        {formatContent(msg.content)}
+                        {msg.type === "assistant" ? (
+                          <ReactMarkdown components={markdownComponents}>
+                            {msg.content}
+                          </ReactMarkdown>
+                        ) : (
+                          <p className="leading-7">{msg.content}</p>
+                        )}
                       </div>
+                      {msg.type === "assistant" && (
+                        <div className="mt-3 flex items-center gap-2">
+                          <button
+                            onClick={() => copyToClipboard(msg.content, msg.id)}
+                            className={`
+                              flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium
+                              transition-all duration-200
+                              ${darkMode 
+                                ? 'bg-zinc-800 hover:bg-zinc-700 text-gray-300 border border-zinc-700' 
+                                : 'bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300'
+                              }
+                              opacity-0 group-hover:opacity-100
+                              ${speakingMessageId === msg.id ? 'opacity-100 animate-pulse' : ''}
+                            `}
+                          >
+                            {speakingMessageId === msg.id ? (
+                              <>
+                                <VolumeX className="w-3.5 h-3.5" />
+                                <span>Stop</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-3.5 h-3.5" />
+                                <span>Listen</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -467,7 +611,9 @@ const ChatPage = ({ user, onLogout }) => {
                     <div className="flex-1">
                       <div className={`font-semibold mb-2 text-sm ${darkMode ? "text-gray-300" : "text-gray-700"}`}>PDF Genie</div>
                       <div className={`text-[15px] ${darkMode ? "text-gray-400" : "text-gray-800"}`}>
-                        {formatContent(streaming)}
+                        <ReactMarkdown components={markdownComponents}>
+                          {streaming}
+                        </ReactMarkdown>
                         <span className={`inline-block w-0.5 h-5 ${darkMode ? "bg-gray-400" : "bg-gray-800"} ml-1 animate-pulse align-middle`}></span>
                       </div>
                     </div>
@@ -554,4 +700,4 @@ const ChatPage = ({ user, onLogout }) => {
   );
 };
 
-export default ChatPage;
+export default ChatPage; 
