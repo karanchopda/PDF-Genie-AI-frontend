@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import LoginPage from "./components/LoginPage";
 import SignupPage from "./components/SignupPage";
 import ChatPage from "./components/Chat";
@@ -34,18 +35,29 @@ const App = () => {
   };
 
   if (!user) {
-    return authPage === 'login' ? 
-      <LoginPage 
-        onSwitchToSignup={() => setAuthPage('signup')} 
-        onLogin={handleLogin} 
-      /> : 
-      <SignupPage 
-        onSwitchToLogin={() => setAuthPage('login')} 
-        onSignup={handleSignup} 
-      />;
+    return (
+      <>
+        {authPage === 'login' ? 
+          <LoginPage 
+            onSwitchToSignup={() => setAuthPage('signup')} 
+            onLogin={handleLogin} 
+          /> : 
+          <SignupPage 
+            onSwitchToLogin={() => setAuthPage('login')} 
+            onSignup={handleSignup} 
+          />
+        }
+        <Analytics />
+      </>
+    );
   }
 
-  return <ChatPage user={user} onLogout={handleLogout} />;
+  return (
+    <>
+      <ChatPage user={user} onLogout={handleLogout} />
+      <Analytics />
+    </>
+  );
 };
 
 export default App;
